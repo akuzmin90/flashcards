@@ -3,7 +3,8 @@
 import { canSpeak, isSoundOn, onVoicesChanged, speak, speakTranslation, stopSpeaking } from './audio.js';
 import { everyWord, loadDecks } from './decks.js';
 import {
-	REVIEW_MODES, daysSince, lastCleanPass, lastPass, onProgressChanged, recordPass, reviewStatus, syncProgress
+	GOOD_BELOW, REVIEW_MODES, daysSince, lastCleanPass, lastGoodPass, lastPass, onProgressChanged, recordPass,
+	reviewStatus, syncProgress
 } from './progress.js';
 import { WRITE_DECK, isMarked, onWriteChanged, syncWrite, toggleMark, writeWords } from './write.js';
 
@@ -790,9 +791,10 @@ function agoText(at) {
 	return days === 1 ? 'yesterday' : days + ' days ago';
 }
 
-/** One mode's part of it: when the deck was last finished, and when it was last finished clean. */
+/** One mode's part of it: when the deck was last finished and how well that went. */
 function runText(deck, mode) {
 	const any = lastPass(deck.name, mode);
+	const good = lastGoodPass(deck.name, mode);
 	const clean = lastCleanPass(deck.name, mode);
 	if (!any) {
 		return 'never';
@@ -800,7 +802,10 @@ function runText(deck, mode) {
 	if (clean === any) {
 		return agoText(any) + ', no mistakes';
 	}
-	return agoText(any) + ' with mistakes' + (clean ? ' (clean ' + agoText(clean) + ')' : '');
+	if (good === any) {
+		return agoText(any) + ', under ' + GOOD_BELOW * 100 + '% mistakes';
+	}
+	return agoText(any) + ' with mistakes' + (good ? ' (done well ' + agoText(good) + ')' : '');
 }
 
 /** Spells out what the colour of the tab is going by: "2 Ru - today, no mistakes; 2 Thai - never". */
@@ -904,8 +909,8 @@ function showResults() {
 	el.resultsSubtitle.textContent = state.incorrect === 0
 		? answers + ' answers without a single mistake'
 		: answers + ' answers, ' + accuracy + '% accuracy';
-	// Getting to the end is what the deck's tab keeps the date of, and whether it was clean.
-	recordPass(state.deckName, activeMode(), state.incorrect === 0);
+	// Getting to the end is what the deck's tab keeps the date of, and how well it went.
+	recordPass(state.deckName, activeMode(), state.incorrect, answers);
 	showScreen(el.resultsScreen);
 }
 

@@ -188,8 +188,8 @@ body {
 }
 
 /*
- * How recently the deck was gone through both into Russian and into Thai. Green: without a
- * mistake, within a week. Amber: within a week but with mistakes, or without them within
+ * How recently the deck was gone through both into Russian and into Thai. Green: well -
+ * hardly a mistake - within a week. Amber: within a week but not that well, or well within
  * two. Red: longer ago than that, never included. The edge keeps its colour under the
  * pointer and on the chosen deck, where it matters just as much.
  */

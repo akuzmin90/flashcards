@@ -1,7 +1,7 @@
 /*
  * When each deck was last gone through to the end, per mode - and when it was last done so
- * without a single mistake. The deck tabs are coloured by it, so the decks that have gone
- * longest without revision stand out.
+ * well enough, and without a single mistake. The deck tabs are coloured by it, so the decks
+ * that have gone longest without revision stand out.
  *
  * Like the write deck, this lives in the browser and on the server at once: the browser's
  * copy is what the tabs are drawn from, the server's is what makes the phone and the desktop
@@ -15,9 +15,16 @@ const STORAGE_KEY = 'flashcards.progress';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** How old a run may be and still count: a week for most purposes, two for a clean one. */
+/** How old a run may be and still count: a week for most purposes, two for a good one. */
 const FRESH_DAYS = 7;
 const DUE_DAYS = 14;
+
+/**
+ * The share of wrong answers a run must stay under to count as good - the same share the
+ * results screen turns into its accuracy figure. A slip or two in a long deck is not a
+ * reason to call the deck unlearned; in a deck of under twenty words any mistake still is.
+ */
+export const GOOD_BELOW = 0.05;
 
 /**
  * A deck counts as revised only once it has been gone through in every one of these - both
@@ -26,9 +33,11 @@ const DUE_DAYS = 14;
 export const REVIEW_MODES = ['to-ru', 'to-thai'];
 
 /**
- * A run with mistakes in it is filed under the mode's name with this on the end; a clean one
- * under the mode's name alone. The server only ever sees the two as different keys.
+ * A clean run is filed under the mode's name alone; one with mistakes under the mode's name
+ * with one of these on the end, by whether there were few enough of them for it to be good
+ * all the same. The server only ever sees the three as different keys.
  */
+const NEAR = ':near';
 const FLAWED = ':any';
 
 /** Deck name -> kind of run -> when one last finished, in milliseconds since the epoch. */
@@ -70,9 +79,14 @@ export function lastCleanPass(deckName, mode) {
 	return held(deckName, mode);
 }
 
-/** @returns when the deck was last finished in this mode, mistakes or not, or 0 if never. */
+/** @returns when it was last finished clean or nearly so in this mode, or 0 if never. */
+export function lastGoodPass(deckName, mode) {
+	return Math.max(held(deckName, mode), held(deckName, mode + NEAR));
+}
+
+/** @returns when the deck was last finished in this mode, however well, or 0 if never. */
 export function lastPass(deckName, mode) {
-	return Math.max(held(deckName, mode), held(deckName, mode + FLAWED));
+	return Math.max(lastGoodPass(deckName, mode), held(deckName, mode + FLAWED));
 }
 
 /** @returns how many whole days ago that moment was. */
@@ -87,26 +101,34 @@ function allWithin(deckName, days, last) {
 }
 
 /**
- * How the deck stands: 'fresh' when every review mode was done clean within the week; 'due'
- * when they were all done within the week but not all clean, or all clean within two weeks;
+ * How the deck stands: 'fresh' when every review mode had a good run within the week; 'due'
+ * when they were all done within the week but not all well, or all well within two weeks;
  * 'stale' otherwise, never included. The oldest of the runs decides, so one mode cannot
  * carry the other.
  */
 export function reviewStatus(deckName) {
-	if (allWithin(deckName, FRESH_DAYS, lastCleanPass)) {
+	if (allWithin(deckName, FRESH_DAYS, lastGoodPass)) {
 		return 'fresh';
 	}
-	return allWithin(deckName, FRESH_DAYS, lastPass) || allWithin(deckName, DUE_DAYS, lastCleanPass)
+	return allWithin(deckName, FRESH_DAYS, lastPass) || allWithin(deckName, DUE_DAYS, lastGoodPass)
 		? 'due'
 		: 'stale';
 }
 
-/** A session ran to its end, clean or not. Only the review modes are kept track of. */
-export function recordPass(deckName, mode, clean) {
+/** Which kind of run it was, going by how many of the answers given were wrong. */
+function kindOf(mode, mistakes, answers) {
+	if (mistakes === 0) {
+		return mode;
+	}
+	return mode + (mistakes / answers < GOOD_BELOW ? NEAR : FLAWED);
+}
+
+/** A session ran to its end, however well. Only the review modes are kept track of. */
+export function recordPass(deckName, mode, mistakes, answers) {
 	if (REVIEW_MODES.indexOf(mode) === -1) {
 		return;
 	}
-	passes[deckName] = { ...passes[deckName], [clean ? mode : mode + FLAWED]: Date.now() };
+	passes[deckName] = { ...passes[deckName], [kindOf(mode, mistakes, answers)]: Date.now() };
 	save();
 	notify();
 	syncProgress();
