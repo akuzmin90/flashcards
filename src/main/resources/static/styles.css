@@ -170,20 +170,43 @@ body {
 	font-size: 0.85rem;
 	color: var(--muted);
 	background: var(--surface);
-	border: 1px solid var(--border);
+	/* --review is set further down, on the decks whose edge says how recently they were revised. */
+	border: 1px solid var(--review, var(--border));
 	border-radius: 999px;
 }
 
 .tabs-decks .tab:hover:not(.is-active) {
 	color: var(--text);
-	border-color: var(--blue);
+	border-color: var(--review, var(--blue));
 }
 
 .tabs-decks .tab.is-active {
 	color: #fff;
 	background: var(--blue);
-	border-color: var(--blue);
+	border-color: var(--review, var(--blue));
 	box-shadow: none;
+}
+
+/*
+ * How long since the deck was last gone through without a mistake, both into Russian and
+ * into Thai: within a week, within two, or longer ago than that - never included. The edge
+ * keeps its colour under the pointer and on the chosen deck, where it matters just as much.
+ */
+.tabs-decks .tab.is-fresh {
+	--review: var(--green);
+}
+
+.tabs-decks .tab.is-due {
+	--review: var(--amber);
+}
+
+.tabs-decks .tab.is-stale {
+	--review: var(--red);
+}
+
+/* Against the chosen deck's solid fill the edge would vanish, so a gap sets it apart. */
+.tabs-decks .tab.is-active:is(.is-fresh, .is-due, .is-stale) {
+	box-shadow: inset 0 0 0 2px var(--surface);
 }
 
 /* "all" is not a file but everything at once, so it is tinted rather than plain. */

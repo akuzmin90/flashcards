@@ -2,6 +2,9 @@
 
 import { canSpeak, isSoundOn, onVoicesChanged, speak, speakTranslation, stopSpeaking } from './audio.js';
 import { everyWord, loadDecks } from './decks.js';
+import {
+	REVIEW_MODES, daysSince, lastCleanPass, onProgressChanged, recordCleanPass, reviewStatus, syncProgress
+} from './progress.js';
 import { WRITE_DECK, isMarked, onWriteChanged, syncWrite, toggleMark, writeWords } from './write.js';
 
 /** Placeholder a lone combining mark is drawn on, so it is visible on its own tile. */
@@ -770,30 +773,80 @@ function syncModeTabs() {
 	el.tabs.hidden = state.deckName === WRITE_DECK;
 }
 
+/**
+ * Only the plain decks are coloured by how recently they were revised. The others already
+ * wear a colour of their own, and are not something to be gone through clean every week:
+ * "all" is everything at once, and the writing decks are for spelling, not for translating.
+ */
+function tracksReview(deck) {
+	return !deck.aggregate && !deck.write && !deck.writing;
+}
+
+function agoText(at) {
+	if (!at) {
+		return 'never';
+	}
+	const days = daysSince(at);
+	if (days < 1) {
+		return 'today';
+	}
+	return days === 1 ? 'yesterday' : days + ' days ago';
+}
+
+/** Spells out what the colour of the tab is going by: "2 Ru today, 2 Thai never". */
+function reviewText(deck) {
+	return REVIEW_MODES.map((mode) => {
+		const tab = el.tabs.querySelector('.tab[data-mode="' + mode + '"]');
+		return (tab ? tab.textContent : mode) + ' ' + agoText(lastCleanPass(deck.name, mode));
+	}).join(', ');
+}
+
+/** Everything about a deck's tab that can change while the tab itself stays put. */
+function dressDeckTab(tab, deck) {
+	tab.className = 'tab'
+		+ (deck.name === state.deckName ? ' is-active' : '')
+		+ (deck.aggregate ? ' is-all' : '')
+		+ (deck.write ? ' is-write' : '')
+		+ (deck.writing ? ' is-writing' : '')
+		+ (tracksReview(deck) ? ' is-' + reviewStatus(deck.name) : '');
+	if (deck.write) {
+		tab.title = deck.words.length
+			? 'Spelling practice - ' + deck.words.length + ' marked words, typed out in Thai'
+			: 'Spelling practice - tap W under a word to put it here';
+	}
+	else if (deck.aggregate) {
+		tab.title = 'Every word from every deck - ' + deck.words.length + ' in all';
+	}
+	else {
+		tab.title = deck.name + ' - ' + deck.words.length + ' words'
+			+ (deck.writing
+				? ', for writing practice and left out of "all"'
+				: '. Without a mistake: ' + reviewText(deck));
+	}
+}
+
+/**
+ * A deck was finished clean - here or on another device - or enough time has gone by for
+ * one to need revising again. Repaints the tabs where they stand rather than rebuilding
+ * them, so the strip stays scrolled to wherever it was.
+ */
+function progressChanged() {
+	el.deckTabs.querySelectorAll('.tab').forEach((tab) => {
+		const deck = state.decks.find((candidate) => candidate.name === tab.dataset.deck);
+		if (deck) {
+			dressDeckTab(tab, deck);
+		}
+	});
+}
+
 function renderDeckTabs() {
 	el.deckTabs.textContent = '';
 	state.decks.forEach((deck) => {
 		const tab = document.createElement('button');
 		tab.type = 'button';
-		tab.className = 'tab'
-			+ (deck.name === state.deckName ? ' is-active' : '')
-			+ (deck.aggregate ? ' is-all' : '')
-			+ (deck.write ? ' is-write' : '')
-			+ (deck.writing ? ' is-writing' : '');
 		tab.dataset.deck = deck.name;
 		tab.textContent = deck.name;
-		if (deck.write) {
-			tab.title = deck.words.length
-				? 'Spelling practice - ' + deck.words.length + ' marked words, typed out in Thai'
-				: 'Spelling practice - tap W under a word to put it here';
-		}
-		else if (deck.aggregate) {
-			tab.title = 'Every word from every deck - ' + deck.words.length + ' in all';
-		}
-		else {
-			tab.title = deck.name + ' - ' + deck.words.length + ' words'
-				+ (deck.writing ? ', for writing practice and left out of "all"' : '');
-		}
+		dressDeckTab(tab, deck);
 		el.deckTabs.appendChild(tab);
 	});
 	// With a single deck there is nothing to choose between.
@@ -841,6 +894,10 @@ function showResults() {
 	el.resultsSubtitle.textContent = state.incorrect === 0
 		? answers + ' answers without a single mistake'
 		: answers + ' answers, ' + accuracy + '% accuracy';
+	if (state.incorrect === 0) {
+		// The whole deck with no mistakes is what its tab keeps the date of.
+		recordCleanPass(state.deckName, activeMode());
+	}
 	showScreen(el.resultsScreen);
 }
 
@@ -971,8 +1028,10 @@ export function init() {
 		}
 	});
 	onWriteChanged(markChanged);
+	onProgressChanged(progressChanged);
 	// Alongside the decks rather than after them: whichever arrives second finds the other.
 	syncWrite();
+	syncProgress();
 
 	return loadDecks()
 		.then((decks) => {

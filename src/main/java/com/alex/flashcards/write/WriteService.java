@@ -1,12 +1,5 @@
 package com.alex.flashcards.write;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -15,7 +8,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import tools.jackson.core.JacksonException;
+import com.alex.flashcards.data.JsonFile;
+
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
@@ -41,17 +35,14 @@ public class WriteService {
 	private static final TypeReference<Map<String, Mark>> MARKS = new TypeReference<>() {
 	};
 
-	private final ObjectMapper mapper;
-
-	private final Path file;
+	private final JsonFile<Map<String, Mark>> file;
 
 	private final Map<String, Mark> marks = new HashMap<>();
 
 	public WriteService(@Value("${flashcards.data-dir:data}") String dataDir, ObjectMapper mapper) {
-		this.mapper = mapper;
-		this.file = Paths.get(dataDir).resolve(FILE_NAME).toAbsolutePath();
-		this.marks.putAll(read());
-		log.info("Write deck: {} words marked, kept in {}", marked(), file);
+		this.file = new JsonFile<>(dataDir, FILE_NAME, MARKS, mapper);
+		this.marks.putAll(file.read().orElse(Map.of()));
+		log.info("Write deck: {} words marked, kept in {}", marked(), file.path());
 	}
 
 	public synchronized Map<String, Mark> all() {
@@ -79,7 +70,7 @@ public class WriteService {
 			}
 		}
 		if (changed > 0) {
-			write();
+			file.write(marks);
 			log.info("Write deck: {} marks changed, {} words marked in all", changed, marked());
 		}
 		return Map.copyOf(marks);
@@ -87,64 +78,6 @@ public class WriteService {
 
 	private long marked() {
 		return marks.values().stream().filter(Mark::marked).count();
-	}
-
-	private Map<String, Mark> read() {
-		if (!Files.isReadable(file)) {
-			return Map.of();
-		}
-		try {
-			return mapper.readValue(Files.readString(file, StandardCharsets.UTF_8), MARKS);
-		}
-		catch (IOException | JacksonException ex) {
-			// Starting empty would quietly overwrite whatever is in there on the next save,
-			// so put it out of harm's way instead and let it be looked at.
-			Path aside = file.resolveSibling(FILE_NAME + ".unreadable");
-			log.error("Cannot read the write deck from {} - keeping it as {} and starting empty", file,
-					aside.getFileName(), ex);
-			try {
-				Files.move(file, aside, StandardCopyOption.REPLACE_EXISTING);
-			}
-			catch (IOException moveFailed) {
-				log.error("Could not move {} aside either", file, moveFailed);
-			}
-			return Map.of();
-		}
-	}
-
-	/**
-	 * Writes beside the real file and renames it into place, so that a crash half way through
-	 * leaves the previous deck intact rather than a half-written one.
-	 */
-	private void write() {
-		Path dir = file.getParent();
-		Path temp = null;
-		try {
-			String json = mapper.writeValueAsString(marks);
-			Files.createDirectories(dir);
-			temp = Files.createTempFile(dir, FILE_NAME, ".tmp");
-			Files.writeString(temp, json, StandardCharsets.UTF_8);
-			try {
-				Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-			}
-			catch (AtomicMoveNotSupportedException ex) {
-				Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
-			}
-			temp = null;
-		}
-		catch (IOException | JacksonException ex) {
-			log.error("Cannot save the write deck to {}", file, ex);
-		}
-		finally {
-			if (temp != null) {
-				try {
-					Files.deleteIfExists(temp);
-				}
-				catch (IOException ignored) {
-					// Nothing more to do about a leftover temporary file.
-				}
-			}
-		}
 	}
 
 }
