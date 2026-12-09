@@ -3,7 +3,7 @@
 import { canSpeak, isSoundOn, onVoicesChanged, speak, speakTranslation, stopSpeaking } from './audio.js';
 import { everyWord, loadDecks } from './decks.js';
 import {
-	REVIEW_MODES, daysSince, lastCleanPass, onProgressChanged, recordCleanPass, reviewStatus, syncProgress
+	REVIEW_MODES, daysSince, lastCleanPass, lastPass, onProgressChanged, recordPass, reviewStatus, syncProgress
 } from './progress.js';
 import { WRITE_DECK, isMarked, onWriteChanged, syncWrite, toggleMark, writeWords } from './write.js';
 
@@ -783,9 +783,6 @@ function tracksReview(deck) {
 }
 
 function agoText(at) {
-	if (!at) {
-		return 'never';
-	}
 	const days = daysSince(at);
 	if (days < 1) {
 		return 'today';
@@ -793,12 +790,25 @@ function agoText(at) {
 	return days === 1 ? 'yesterday' : days + ' days ago';
 }
 
-/** Spells out what the colour of the tab is going by: "2 Ru today, 2 Thai never". */
+/** One mode's part of it: when the deck was last finished, and when it was last finished clean. */
+function runText(deck, mode) {
+	const any = lastPass(deck.name, mode);
+	const clean = lastCleanPass(deck.name, mode);
+	if (!any) {
+		return 'never';
+	}
+	if (clean === any) {
+		return agoText(any) + ', no mistakes';
+	}
+	return agoText(any) + ' with mistakes' + (clean ? ' (clean ' + agoText(clean) + ')' : '');
+}
+
+/** Spells out what the colour of the tab is going by: "2 Ru - today, no mistakes; 2 Thai - never". */
 function reviewText(deck) {
 	return REVIEW_MODES.map((mode) => {
 		const tab = el.tabs.querySelector('.tab[data-mode="' + mode + '"]');
-		return (tab ? tab.textContent : mode) + ' ' + agoText(lastCleanPass(deck.name, mode));
-	}).join(', ');
+		return (tab ? tab.textContent : mode) + ' - ' + runText(deck, mode);
+	}).join('; ');
 }
 
 /** Everything about a deck's tab that can change while the tab itself stays put. */
@@ -821,13 +831,13 @@ function dressDeckTab(tab, deck) {
 		tab.title = deck.name + ' - ' + deck.words.length + ' words'
 			+ (deck.writing
 				? ', for writing practice and left out of "all"'
-				: '. Without a mistake: ' + reviewText(deck));
+				: '. ' + reviewText(deck));
 	}
 }
 
 /**
- * A deck was finished clean - here or on another device - or enough time has gone by for
- * one to need revising again. Repaints the tabs where they stand rather than rebuilding
+ * A deck was gone through to the end - here or on another device - or enough time has gone
+ * by for one to need revising again. Repaints the tabs where they stand rather than rebuilding
  * them, so the strip stays scrolled to wherever it was.
  */
 function progressChanged() {
@@ -894,10 +904,8 @@ function showResults() {
 	el.resultsSubtitle.textContent = state.incorrect === 0
 		? answers + ' answers without a single mistake'
 		: answers + ' answers, ' + accuracy + '% accuracy';
-	if (state.incorrect === 0) {
-		// The whole deck with no mistakes is what its tab keeps the date of.
-		recordCleanPass(state.deckName, activeMode());
-	}
+	// Getting to the end is what the deck's tab keeps the date of, and whether it was clean.
+	recordPass(state.deckName, activeMode(), state.incorrect === 0);
 	showScreen(el.resultsScreen);
 }
 

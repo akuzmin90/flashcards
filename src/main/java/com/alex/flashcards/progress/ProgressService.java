@@ -14,16 +14,16 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * When each deck was last gone through without a single mistake, per mode - deck name, then
- * mode, then the moment in milliseconds since the epoch. Shared between devices through a
- * JSON file on disk, the same way the write deck is.
+ * When each deck was last gone through to the end - deck name, then the kind of run, then the
+ * moment in milliseconds since the epoch. Shared between devices through a JSON file on disk,
+ * the same way the write deck is.
  *
- * <p>A clean run cannot be taken back, so there is nothing to settle between two devices
+ * <p>A finished run cannot be taken back, so there is nothing to settle between two devices
  * beyond which of them saw the later one: merging is keeping the newest moment for each
- * deck and mode.
+ * deck and kind of run.
  *
- * <p>What a mode is, and how old a run may be before the deck wants revising again, is the
- * page's business. Nothing here depends on either.
+ * <p>What kinds of run there are - which mode, with mistakes or without - and how old one may
+ * be before the deck wants revising again, is the page's business. Here a kind is only a key.
  */
 @Service
 public class ProgressService {
@@ -43,7 +43,7 @@ public class ProgressService {
 		this.file = new JsonFile<>(dataDir, FILE_NAME, PASSES, mapper);
 		// Through the same door as a device's news, so a hand-edited file is tidied the same way.
 		file.read().ifPresent(this::absorb);
-		log.info("Progress: clean runs known for {} decks, kept in {}", passes.size(), file.path());
+		log.info("Progress: runs known for {} decks, kept in {}", passes.size(), file.path());
 	}
 
 	public synchronized Map<String, Map<String, Long>> all() {
@@ -53,19 +53,19 @@ public class ProgressService {
 	}
 
 	/**
-	 * Folds one device's clean runs into the shared set and hands back the result, which is
+	 * Folds one device's runs into the shared set and hands back the result, which is
 	 * what that device should now show.
 	 */
 	public synchronized Map<String, Map<String, Long>> merge(Map<String, Map<String, Long>> incoming) {
 		int changed = absorb(incoming);
 		if (changed > 0) {
 			file.write(passes);
-			log.info("Progress: {} clean runs recorded, {} decks in all", changed, passes.size());
+			log.info("Progress: {} runs recorded, {} decks in all", changed, passes.size());
 		}
 		return all();
 	}
 
-	/** @return how many deck-and-mode pairs moved forward */
+	/** @return how many kinds of run, counted per deck, moved forward */
 	private int absorb(Map<String, Map<String, Long>> incoming) {
 		// A device whose clock runs ahead must not be able to keep a deck fresh for ever.
 		long now = System.currentTimeMillis();
@@ -76,14 +76,14 @@ public class ProgressService {
 				continue;
 			}
 			for (Map.Entry<String, Long> pass : deck.getValue().entrySet()) {
-				String mode = pass.getKey();
-				if (mode == null || mode.isBlank() || pass.getValue() == null) {
+				String kind = pass.getKey();
+				if (kind == null || kind.isBlank() || pass.getValue() == null) {
 					continue;
 				}
 				long at = Math.min(pass.getValue(), now);
-				Long known = passes.getOrDefault(name, Map.of()).get(mode);
+				Long known = passes.getOrDefault(name, Map.of()).get(kind);
 				if (known == null || at > known) {
-					passes.computeIfAbsent(name, missing -> new HashMap<>()).put(mode, at);
+					passes.computeIfAbsent(name, missing -> new HashMap<>()).put(kind, at);
 					changed++;
 				}
 			}

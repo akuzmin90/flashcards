@@ -14,13 +14,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProgressController {
 
 	/**
-	 * Far more decks, and modes to a deck, than there will ever be. Not a guard against
+	 * Far more decks, and kinds of run to a deck, than there will ever be. Not a guard against
 	 * anybody - only against a confused client turning a stray request into a file that fills
 	 * the disk.
 	 */
 	private static final int MAX_DECKS = 5_000;
 
-	private static final int MAX_MODES = 32;
+	private static final int MAX_KINDS = 32;
 
 	private final ProgressService progressService;
 
@@ -34,7 +34,7 @@ public class ProgressController {
 	}
 
 	/**
-	 * Takes every clean run one device knows of and answers with the merged set, which is what
+	 * Takes every run one device knows of and answers with the merged set, which is what
 	 * that device should then show. Sending the whole set each time means a request that never
 	 * arrives costs nothing - the next one carries the same news.
 	 */
@@ -45,7 +45,7 @@ public class ProgressController {
 			return ResponseEntity.ok(progressService.all());
 		}
 		boolean oversized = passes.size() > MAX_DECKS
-				|| passes.values().stream().anyMatch(modes -> modes != null && modes.size() > MAX_MODES);
+				|| passes.values().stream().anyMatch(runs -> runs != null && runs.size() > MAX_KINDS);
 		if (oversized) {
 			return ResponseEntity.status(413).build();
 		}
